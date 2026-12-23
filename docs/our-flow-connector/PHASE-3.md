@@ -100,6 +100,17 @@ On 2026-12-24, the user confirmed the Phase 3 result in the active Google Flow p
 
 This confirms the visible-composer handoff for the tested reference and prompt. It does not yet validate generated-result capture or return to AlurStudio; those are Phase 4 work.
 
+## AlurStudio one-click handoff update
+
+- Added a per-shot **Kirim ke Flow** button in the AlurStudio Google Flow panel.
+- The button builds the current shot prompt with the existing Lock DNA prompt builder and resolves the scene's character references from `CharacterMeta.reference_sheet_url`.
+- The extension service worker queues the shot and forwards an apply command to the single open Google Flow tab.
+- The Flow adapter attaches exact-title matching Ingredients assets and fills the visible prompt editor. It never presses Generate.
+- The pending packet is cleared after successful composer application.
+- If no Flow tab is open, the packet remains queued and AlurStudio reports that the user should open/refresh Flow and retry. If multiple Flow tabs are open, the connector asks the user to leave one Flow tab open.
+- This handoff assumes each character's `reference_sheet_url` filename exactly matches an asset title already present in the current Flow project's Ingredients library. The extension does not upload character-sheet files to Flow.
+- This update does not implement automatic generated-image capture/return; Phase 4 still requires that work and a real acceptance test.
+
 ## Phase 3 acceptance boundary
 
 Accepted: queue packet, retrieve pending shot, attach the tested existing Ingredients asset, and fill the prompt composer.

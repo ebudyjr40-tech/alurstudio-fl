@@ -175,20 +175,12 @@
     );
   };
 
-  const attachReference = async (ref) => {
+  const findReferenceTitle = (ref) => {
     const candidates = referenceCandidates(ref);
-    if (!candidates.length) {
-      throw new Error("Referensi tidak memiliki assetName, name, atau nama file URL.");
-    }
-
-    await openIngredientsMenu();
-
-    const title = await waitFor(() => {
-      const titles = [...document.querySelectorAll(".cdk-overlay-container .asset-title")]
-        .filter(isVisible);
-      return titles.find(el => {
-        const titleText = el.textContent.trim();
-        const normalizedTitle = normalizeAssetLabel(titleText);
+    return [...document.querySelectorAll(".cdk-overlay-container .asset-title")]
+      .filter(isVisible)
+      .find(el => {
+        const normalizedTitle = normalizeAssetLabel(el.textContent);
         return candidates.some(candidate => {
           const normalizedCandidate = normalizeAssetLabel(candidate);
           return normalizedCandidate &&
@@ -197,7 +189,91 @@
              normalizedCandidate.startsWith(normalizedTitle + " "));
         });
       }) || null;
-    }, `Character sheet tidak ditemukan di Ingredients. Nama yang dicari: ${candidates.join(" / ")}`, 4500);
+  };
+
+  const uploadReference = async (ref) => {
+    if (!ref?.dataUrl || !/^data:image\\/[a-z0-9.+-]+;base64,/i.test(ref.dataUrl)) {
+      throw new Error(`Data gambar Character Sheet ${ref?.displayName || ref?.name || ""} tidak tersedia. Kirim ulang Shot dari AlurStudio.`);
+    }
+
+    const filename = ref.assetName || `${ref.slotId || "character"}-reference.png`;
+    const uploadButton = await waitFor(() => [...document.querySelectorAll("button")]
+      .filter(isVisible)
+      .find(button => cleanLabel(button.innerText) === "Upload media" ||
+        cleanLabel(button.getAttribute("aria-label")) === "Upload media") || null,
+      "Tombol Upload media tidak ditemukan di Google Flow.", 8000);
+
+    const requestId = `ofc-upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const ack = new Promise((resolve, reject) => {
+      const timeout = window.setTimeout(() => {
+        window.removeEventListener("message", onMessage);
+        reject(new Error(`Flow tidak menerima file ${filename}. Dialog file tidak dibuka otomatis atau hook upload tidak aktif.`));
+      }, 10000);
+      const onMessage = (event) => {
+        if (event.source !== window || event.origin !== location.origin) return;
+        const data = event.data;
+        if (data?.channel !== CHANNEL || data?.type !== "OFC_UPLOAD_INPUT_FILLED" ||
+            data?.requestId !== requestId) return;
+        window.clearTimeout(timeout);
+        window.removeEventListener("message", onMessage);
+        if (!data.payload?.ok) reject(new Error(data.payload?.error || `Gagal memasukkan ${filename} ke input Flow.`));
+        else resolve(data.payload);
+      };
+      window.addEventListener("message", onMessage);
+    });
+
+    window.postMessage({
+      channel: CHANNEL,
+      type: "OFC_PREPARE_UPLOAD",
+      requestId,
+      payload: {
+        files: [{
+          name: filename,
+          mimeType: ref.mimeType || "image/png",
+          dataUrl: ref.dataUrl
+        }]
+      }
+    }, location.origin);
+
+    uploadButton.click();
+    const result = await ack;
+    console.info("[OUR FLOW CONNECTOR] File diserahkan ke input upload Flow:", result.files);
+
+    // Reopen the Ingredients menu after the upload event; wait for Flow to index the asset.
+    await waitFor(async () => true, "Upload event belum selesai.", 100);
+  };
+
+  const ensureReferenceUploaded = async (ref) => {
+    await openIngredientsMenu();
+    if (findReferenceTitle(ref)) return { uploaded: false, alreadyExists: true };
+
+    const ingredientsButton = findIngredientsButton();
+    if (ingredientsButton) ingredientsButton.click();
+
+    await uploadReference(ref);
+    await openIngredientsMenu();
+
+    await waitFor(
+      () => findReferenceTitle(ref),
+      `Character Sheet ${ref.displayName || ref.name || ref.assetName} belum muncul setelah upload. Tunggu upload Flow selesai lalu coba lagi.`,
+      30000
+    );
+    return { uploaded: true, alreadyExists: false };
+  };
+
+  const attachReference = async (ref) => {
+    const candidates = referenceCandidates(ref);
+    if (!candidates.length) {
+      throw new Error("Referensi tidak memiliki assetName, name, atau nama file URL.");
+    }
+
+    await openIngredientsMenu();
+
+    const title = await waitFor(
+      () => findReferenceTitle(ref),
+      `Character sheet tidak ditemukan di Ingredients. Nama yang dicari: ${candidates.join(" / ")}`,
+      4500
+    );
 
     const card = title.closest("button.asset-item");
     if (!card) throw new Error(`Kartu ${title.textContent.trim()} bukan tombol asset yang dapat dipilih.`);
@@ -281,6 +357,7 @@
     const refs = Array.isArray(shot.references) ? shot.references.slice(0, 8) : [];
 
     for (const ref of refs) {
+      await ensureReferenceUploaded(ref);
       attached.push(await attachReference(ref));
     }
 

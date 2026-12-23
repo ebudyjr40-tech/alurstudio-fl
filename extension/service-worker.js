@@ -98,7 +98,52 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
     chrome.storage.local.set({ [QUEUE_KEY]: shot })
-      .then(() => sendResponse({ ok: true, jobId: shot.jobId, referenceCount: shot.references.length }))
+      .then(async () => {
+        const flowTabs = await chrome.tabs.query({
+          url: ["https://flow.google.com/*", "https://labs.google/*"]
+        });
+        if (flowTabs.length === 0) {
+          sendResponse({
+            ok: true,
+            jobId: shot.jobId,
+            referenceCount: shot.references.length,
+            flowApplyRequested: false,
+            message: "Shot tersimpan. Buka Google Flow lalu refresh tab agar paket dapat dipasang."
+          });
+          return;
+        }
+        if (flowTabs.length > 1) {
+          sendResponse({
+            ok: false,
+            error: "Ada lebih dari satu tab Google Flow. Sisakan satu tab Flow saja, lalu kirim ulang Shot."
+          });
+          return;
+        }
+        const tab = flowTabs[0];
+        try {
+          const applied = await chrome.tabs.sendMessage(tab.id, {
+            type: "OFC_APPLY_QUEUED_SHOT",
+            requestId: shot.jobId
+          });
+          sendResponse({
+            ok: true,
+            jobId: shot.jobId,
+            referenceCount: shot.references.length,
+            flowApplyRequested: Boolean(applied?.accepted),
+            message: applied?.accepted
+              ? "Paket dikirim ke tab Google Flow."
+              : "Paket tersimpan, tetapi adapter Flow belum siap. Refresh tab Flow dan kirim ulang."
+          });
+        } catch {
+          sendResponse({
+            ok: true,
+            jobId: shot.jobId,
+            referenceCount: shot.references.length,
+            flowApplyRequested: false,
+            message: "Paket tersimpan, tetapi tab Flow belum siap. Refresh tab Flow dan kirim ulang."
+          });
+        }
+      })
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }

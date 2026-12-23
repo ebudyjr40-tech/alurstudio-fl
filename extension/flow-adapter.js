@@ -16,7 +16,7 @@
   };
 
   const cleanLabel = (value) => String(value || "")
-    .replace(/\\s+/g, " ")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, 100);
 

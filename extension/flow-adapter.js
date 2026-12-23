@@ -298,6 +298,13 @@
 
       const result = await applyShot(shot);
       postResult("SHOT_APPLY_RESULT", result, requestId);
+      if (result.ok) {
+        chrome.runtime.sendMessage({ type: "OFC_CLEAR_PENDING_SHOT" }, () => {
+          if (chrome.runtime.lastError) {
+            console.warn("[OUR FLOW CONNECTOR] Paket selesai dipasang, tetapi antrean belum dapat dibersihkan:", chrome.runtime.lastError.message);
+          }
+        });
+      }
     } catch (error) {
       postResult("SHOT_APPLY_RESULT", {
         ok: false,
@@ -317,6 +324,16 @@
   };
 
   window.__OFC_SCAN_FLOW_UI__ = scan;
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.type !== "OFC_APPLY_QUEUED_SHOT") return;
+    if (applyingShot) {
+      sendResponse({ accepted: false, error: "Proses pemasangan shot lain masih berjalan." });
+      return;
+    }
+    sendResponse({ accepted: true });
+    void applyPendingShot(message.requestId ?? null);
+  });
 
   window.addEventListener("message", (event) => {
     if (event.source !== window || event.origin !== window.location.origin) return;

@@ -177,6 +177,7 @@ export function GoogleFlowStep({
   const [dragOverSceneId, setDragOverSceneId] = useState<string | null>(null);
   const pasteTargetSceneIdRef = useRef<string | null>(null);
   pasteTargetSceneIdRef.current = pasteTargetSceneId;
+  const pasteTargetShotIdRef = useRef<string | null>(null);
   const activeShotBySceneRef = useRef<Record<string, number>>({});
   activeShotBySceneRef.current = activeShotByScene;
   const uploadSlotHandlerRef = useRef<
@@ -1933,11 +1934,35 @@ export function GoogleFlowStep({
     scene: StoryScene,
     shotIndex: number,
   ) => {
+    const selectedShot = getSceneImages(scene)[shotIndex];
+    const targetShotId =
+      selectedShot?.id || (shotIndex === 0 ? 'primary' : `shot_${shotIndex}`);
+    pasteTargetShotIdRef.current = targetShotId;
     setPasteTargetSceneId(scene.scene_id);
     setActiveShotByScene((prev) => ({
       ...prev,
       [scene.scene_id]: shotIndex,
     }));
+
+    const uploadToArmedTarget = async (files: File[]) => {
+      const latestProject = projectRef.current;
+      const latestScene = latestProject.scenes.find(
+        (item) => item.scene_id === scene.scene_id,
+      );
+      if (!latestScene) {
+        onNotify('Scene tujuan paste sudah tidak ditemukan. Gambar tidak diunggah.', 'error');
+        return;
+      }
+      const latestShotIndex = getSceneImages(latestScene).findIndex(
+        (item, index) =>
+          (item.id || (index === 0 ? 'primary' : `shot_${index}`)) === targetShotId,
+      );
+      if (latestShotIndex < 0) {
+        onNotify('Shot tujuan paste sudah berubah atau tidak ditemukan. Gambar tidak diunggah.', 'error');
+        return;
+      }
+      await handleUploadToActiveSlot(latestScene, latestShotIndex, files);
+    };
 
     if (
       typeof navigator !== 'undefined' &&
@@ -1972,7 +1997,7 @@ export function GoogleFlowStep({
         const imageFiles = latestRead;
 
         if (imageFiles.length > 0) {
-          await handleUploadToActiveSlot(scene, shotIndex, imageFiles);
+          await uploadToArmedTarget(imageFiles);
           return;
         }
         onNotify(
@@ -2022,37 +2047,30 @@ export function GoogleFlowStep({
       if (!latestProject.scenes.length) return;
 
       const armedId = pasteTargetSceneIdRef.current;
-      let targetScene = armedId
-        ? latestProject.scenes.find((s) => s.scene_id === armedId)
-        : undefined;
-      let targetShotIdx = targetScene
-        ? activeShotBySceneRef.current[targetScene.scene_id] ?? 0
-        : 0;
-
-      if (!targetScene) {
-        // Auto-pick the first scene/shot that still needs an image
-        for (const sc of latestProject.scenes) {
-          const shots = getSceneImages(sc);
-          const emptyIdx = shots.findIndex((sh) => !sh.image_url);
-          if (emptyIdx >= 0) {
-            targetScene = sc;
-            targetShotIdx = emptyIdx;
-            break;
-          }
-        }
-      }
-      if (!targetScene) {
-        targetScene = latestProject.scenes[0];
-        targetShotIdx = activeShotBySceneRef.current[targetScene.scene_id] ?? 0;
+      const armedShotId = pasteTargetShotIdRef.current;
+      if (!armedId || !armedShotId) {
+        onNotify(
+          'Pilih Shot tujuan dengan tombol Tempel terlebih dahulu. Gambar tidak ditempel agar tidak masuk ke shot yang salah.',
+          'error',
+        );
+        return;
       }
 
-      const destinationScene = targetScene;
-      const destinationShotIdx = targetShotIdx;
-      setPasteTargetSceneId(destinationScene.scene_id);
-      setActiveShotByScene((prev) => ({
-        ...prev,
-        [destinationScene.scene_id]: destinationShotIdx,
-      }));
+      const destinationScene = latestProject.scenes.find(
+        (item) => item.scene_id === armedId,
+      );
+      if (!destinationScene) {
+        onNotify('Scene tujuan paste sudah tidak ditemukan. Gambar tidak diunggah.', 'error');
+        return;
+      }
+      const destinationShotIdx = getSceneImages(destinationScene).findIndex(
+        (item, index) =>
+          (item.id || (index === 0 ? 'primary' : `shot_${index}`)) === armedShotId,
+      );
+      if (destinationShotIdx < 0) {
+        onNotify('Shot tujuan paste sudah tidak ditemukan. Gambar tidak diunggah.', 'error');
+        return;
+      }
 
       // Keyboard paste can arrive before Google Flow finishes updating the OS
       // clipboard. Wait briefly, then prefer a fresh Clipboard API read.
@@ -2084,9 +2102,23 @@ export function GoogleFlowStep({
             // If clipboard permission is unavailable, use the browser paste payload.
           }
         }
+        const currentProject = projectRef.current;
+        const currentScene = currentProject.scenes.find(
+          (item) => item.scene_id === armedId,
+        );
+        const currentShotIndex = currentScene
+          ? getSceneImages(currentScene).findIndex(
+              (item, index) =>
+                (item.id || (index === 0 ? 'primary' : `shot_${index}`)) === armedShotId,
+            )
+          : -1;
+        if (!currentScene || currentShotIndex < 0) {
+          onNotify('Scene atau Shot tujuan berubah sebelum paste selesai. Gambar tidak diunggah.', 'error');
+          return;
+        }
         await uploadSlotHandlerRef.current?.(
-          destinationScene,
-          destinationShotIdx,
+          currentScene,
+          currentShotIndex,
           filesToUpload,
         );
       })();

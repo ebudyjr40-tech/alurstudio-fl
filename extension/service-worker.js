@@ -1,6 +1,6 @@
 // OUR FLOW CONNECTOR — Manifest V3 service worker.
-// Relays one explicitly queued AlurStudio shot to the visible Google Flow tab.
-// This phase does not click, type, upload, or generate inside Google Flow.
+// Relays validated AlurStudio shot packets to the visible Google Flow tab.
+// UI automation runs only in the Flow content script and never presses Generate.
 
 const APP_ALLOWED_ORIGINS = new Set([
   "http://localhost",
@@ -38,15 +38,16 @@ function validateShot(payload) {
   const references = Array.isArray(payload.references)
     ? payload.references.slice(0, 4).map((ref) => {
         const name = cleanText(ref?.name, 120);
+        const assetName = cleanText(ref?.assetName, 180);
         const url = cleanText(ref?.url, 2000);
-        if (!name || !url) return null;
+        if ((!name && !assetName) || !url) return null;
         try {
           const parsed = new URL(url);
           if (!["https:", "http:"].includes(parsed.protocol)) return null;
         } catch {
           return null;
         }
-        return { name, url };
+        return { name: name || assetName, assetName, url };
       }).filter(Boolean)
     : [];
 
@@ -69,7 +70,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       ok: true,
       connector: "OUR FLOW CONNECTOR",
       version: chrome.runtime.getManifest().version,
-      phase: 2
+      phase: 3
     });
     return;
   }

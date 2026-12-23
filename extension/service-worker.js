@@ -2,9 +2,22 @@
 // Relays one explicitly queued AlurStudio shot to the visible Google Flow tab.
 // This phase does not click, type, upload, or generate inside Google Flow.
 
-const APP_TAB_URLS = ["http://localhost/", "http://127.0.0.1/"];
+const APP_ALLOWED_ORIGINS = new Set([
+  "http://localhost",
+  "http://127.0.0.1",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000"
+]);
 const FLOW_TAB_PREFIXES = ["https://flow.google.com/", "https://labs.google/"];
 const QUEUE_KEY = "ofc_pending_shot_v1";
+
+function isAllowedAppUrl(url = "") {
+  try {
+    return APP_ALLOWED_ORIGINS.has(new URL(url).origin);
+  } catch {
+    return false;
+  }
+}
 
 function isFlowUrl(url = "") {
   return FLOW_TAB_PREFIXES.some((prefix) => url.startsWith(prefix));
@@ -72,8 +85,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "OFC_QUEUE_SHOT") {
     const senderUrl = sender.url || sender.tab?.url || "";
-    if (!APP_TAB_URLS.some((prefix) => senderUrl.startsWith(prefix))) {
-      sendResponse({ ok: false, error: "Permintaan harus berasal dari AlurStudio lokal." });
+    if (!isAllowedAppUrl(senderUrl)) {
+      sendResponse({ ok: false, error: "Permintaan harus berasal dari AlurStudio lokal yang diizinkan." });
       return;
     }
     const shot = validateShot(message.payload);

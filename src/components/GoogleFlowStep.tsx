@@ -296,10 +296,10 @@ export function GoogleFlowStep({
       if (!prompt.trim()) throw new Error('Prompt Shot masih kosong.');
 
       const characterIds = resolveSceneCharacterIds(projectRef.current, scene);
-      const references = characterIds.flatMap((characterId) => {
+      const references = (await Promise.all(characterIds.map(async (characterId) => {
         const character = projectRef.current.characters.find((item) => item.id === characterId);
         const url = character?.reference_sheet_url?.trim();
-        if (!character || !url) return [];
+        if (!character || !url) return null;
         let assetName = '';
         try {
           const pathname = new URL(url, window.location.origin).pathname;
@@ -307,16 +307,41 @@ export function GoogleFlowStep({
         } catch {
           assetName = decodeURIComponent(url.split('/').filter(Boolean).pop() || '');
         }
-        if (!assetName) return [];
-        return [{
+        if (!assetName) return null;
+
+        // Read the existing reference sheet through the app's normal URL access.
+        // No Google cookies, tokens, or undocumented Flow endpoints are used.
+        const response = await fetch(url, { method: 'GET', credentials: 'omit', mode: 'cors' });
+        if (!response.ok) {
+          throw new Error(`Gagal membaca Character Sheet ${character.name} (HTTP ${response.status}). Pastikan URL gambar dapat diakses.`);
+        }
+        const blob = await response.blob();
+        if (!blob.type.startsWith('image/')) {
+          throw new Error(`File Character Sheet ${character.name} bukan gambar yang didukung.`);
+        }
+        if (blob.size > 5 * 1024 * 1024) {
+          throw new Error(`Character Sheet ${character.name} melebihi batas otomatis 5 MB. Kecilkan ukuran gambar terlebih dahulu.`);
+        }
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => typeof reader.result === 'string'
+            ? resolve(reader.result)
+            : reject(new Error(`Gagal membaca data gambar ${character.name}.`));
+          reader.onerror = () => reject(new Error(`Gagal membaca data gambar ${character.name}.`));
+          reader.readAsDataURL(blob);
+        });
+
+        return {
           name: character.name,
           displayName: `${character.id.toUpperCase()} · ${character.name}`,
           slotId: character.id,
           aliases: [character.id, character.id.toUpperCase(), `${character.id.toUpperCase()} · ${character.name}`],
           assetName,
           url,
-        }];
-      });
+          dataUrl,
+          mimeType: blob.type,
+        };
+      }))).filter((item): item is NonNullable<typeof item> => Boolean(item));
 
       if (references.length === 0) {
         throw new Error('Character sheet belum memiliki Reference Sheet URL di data karakter AlurStudio. Isi/unggah reference sheet karakter terlebih dahulu.');

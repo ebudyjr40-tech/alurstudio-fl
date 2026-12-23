@@ -1,0 +1,355 @@
+// Google Flow page adapter — visible UI diagnostics + shot composer automation.
+// Uses only visible Google Flow UI controls. It never presses Generate.
+
+(() => {
+  if (window.__OFC_FLOW_ADAPTER_READY__) return;
+  window.__OFC_FLOW_ADAPTER_READY__ = true;
+
+  const CHANNEL = "OUR_FLOW_CONNECTOR";
+  let applyingShot = false;
+
+  const isVisible = (el) => {
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    const style = window.getComputedStyle(el);
+    return rect.width > 0 && rect.height > 0 &&
+      style.display !== "none" &&
+      style.visibility !== "hidden" &&
+      Number(style.opacity || 1) > 0;
+  };
+
+  const cleanLabel = (value) => String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 100);
+
+  const safeImageLocation = (raw) => {
+    try {
+      const url = new URL(raw, location.href);
+      return { origin: url.origin, path: url.pathname.slice(0, 180) };
+    } catch {
+      return null;
+    }
+  };
+
+  const postResult = (type, payload, requestId = null) => {
+    window.postMessage({
+      channel: CHANNEL,
+      type,
+      requestId,
+      payload
+    }, location.origin);
+  };
+
+  const waitFor = async (predicate, label, timeoutMs = 5000) => {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      const value = predicate();
+      if (value) return value;
+      await new Promise(resolve => window.setTimeout(resolve, 120));
+    }
+    throw new Error(label);
+  };
+
+  const scan = () => {
+    const selectors = [
+      "button", '[role="button"]', "input", "textarea",
+      '[role="textbox"]', '[contenteditable="true"]'
+    ].join(",");
+
+    const controls = [...document.querySelectorAll(selectors)]
+      .filter(isVisible)
+      .map((el, index) => ({
+        index,
+        tag: el.tagName.toLowerCase(),
+        role: el.getAttribute("role"),
+        label: cleanLabel(
+          el.getAttribute("aria-label") ||
+          el.getAttribute("title") ||
+          el.innerText
+        ),
+        placeholder: cleanLabel(el.getAttribute("placeholder")),
+        contenteditable: el.getAttribute("contenteditable") === "true",
+        disabled: Boolean(el.disabled),
+        testId: cleanLabel(el.getAttribute("data-testid"))
+      }));
+
+    const images = [...document.querySelectorAll("img")]
+      .filter(isVisible)
+      .map((img, index) => ({
+        index,
+        alt: cleanLabel(img.getAttribute("alt")),
+        width: Math.round(img.getBoundingClientRect().width),
+        height: Math.round(img.getBoundingClientRect().height),
+        source: safeImageLocation(img.currentSrc || img.src)
+      }))
+      .filter((img) => img.width >= 80 && img.height >= 80)
+      .slice(0, 40);
+
+    const snapshot = {
+      channel: CHANNEL,
+      type: "FLOW_UI_DIAGNOSTICS",
+      page: location.origin + location.pathname,
+      capturedAt: new Date().toISOString(),
+      controls,
+      images
+    };
+
+    console.group("[OUR FLOW CONNECTOR] UI diagnostics");
+    console.info("Page:", snapshot.page);
+    console.table(controls);
+    console.table(images);
+    console.info("Snapshot (safe metadata only):", snapshot);
+    console.groupEnd();
+
+    window.postMessage(snapshot, location.origin);
+    return snapshot;
+  };
+
+  const requestPendingShot = () => new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage({ type: "OFC_GET_PENDING_SHOT" }, (response) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      if (!response?.ok || !response.shot) {
+        reject(new Error(response?.error || "Tidak ada paket shot yang menunggu."));
+        return;
+      }
+      resolve(response.shot);
+    });
+  });
+
+  const referenceCandidates = (ref) => {
+    const values = [ref?.assetName, ref?.name];
+    if (typeof ref?.url === "string") {
+      try {
+        const path = new URL(ref.url, location.href).pathname;
+        const last = path.split("/").filter(Boolean).pop();
+        if (last) values.push(decodeURIComponent(last));
+      } catch {}
+    }
+    return [...new Set(values.map(value => String(value || "").trim()).filter(Boolean))];
+  };
+
+  const findIngredientsButton = () => {
+    return [...document.querySelectorAll("button")]
+      .filter(isVisible)
+      .find(button => {
+        const label = button.getAttribute("aria-label") || "";
+        return label.includes("Tambahkan bahan") ||
+          label.includes("Add ingredients") ||
+          label.includes("Add to prompt");
+      });
+  };
+
+  const openIngredientsMenu = async () => {
+    const existingMenu = [...document.querySelectorAll(".cdk-overlay-container .asset-title")]
+      .some(isVisible);
+    if (existingMenu) return;
+
+    const button = await waitFor(
+      findIngredientsButton,
+      "Tombol Ingredients tidak ditemukan pada halaman Flow.",
+      5000
+    );
+    button.click();
+
+    await waitFor(
+      () => [...document.querySelectorAll(".cdk-overlay-container .asset-title")].some(isVisible),
+      "Menu Ingredients tidak terbuka atau daftar gambar belum muncul.",
+      5000
+    );
+  };
+
+  const attachReference = async (ref) => {
+    const candidates = referenceCandidates(ref);
+    if (!candidates.length) {
+      throw new Error("Referensi tidak memiliki assetName, name, atau nama file URL.");
+    }
+
+    await openIngredientsMenu();
+
+    const title = await waitFor(() => {
+      const titles = [...document.querySelectorAll(".cdk-overlay-container .asset-title")]
+        .filter(isVisible);
+      return titles.find(el => candidates.includes(el.textContent.trim())) || null;
+    }, `Character sheet tidak ditemukan di Ingredients. Nama yang dicari: ${candidates.join(" / ")}`, 4500);
+
+    const card = title.closest("button.asset-item");
+    if (!card) throw new Error(`Kartu ${title.textContent.trim()} bukan tombol asset yang dapat dipilih.`);
+
+    const image = card.querySelector("img.asset-thumbnail-image");
+    const imageSrc = image?.currentSrc || image?.src || "";
+    if (!imageSrc) throw new Error(`Thumbnail asset ${title.textContent.trim()} tidak memiliki sumber gambar.`);
+
+    const getAttachedImages = () => [...document.querySelectorAll('img[alt="Gambar bahan"]')]
+      .filter(isVisible);
+
+    const sameImage = (img) => {
+      const attachedLocation = safeImageLocation(img.currentSrc || img.src);
+      const cardLocation = safeImageLocation(imageSrc);
+      return Boolean(attachedLocation && cardLocation &&
+        attachedLocation.origin === cardLocation.origin &&
+        attachedLocation.path === cardLocation.path);
+    };
+
+    const attachedBefore = getAttachedImages();
+    if (attachedBefore.some(sameImage)) {
+      return { name: title.textContent.trim(), alreadyAttached: true };
+    }
+
+    card.click();
+
+    const addButton = await waitFor(() => {
+      return [...document.querySelectorAll(".cdk-overlay-container button")]
+        .filter(isVisible)
+        .find(button => button.innerText.trim() === "Tambahkan ke perintah" ||
+          button.innerText.trim() === "Add to prompt") || null;
+    }, "Tombol Tambahkan ke perintah tidak muncul setelah memilih character sheet.", 4000);
+
+    const countBeforeAdd = getAttachedImages().length;
+    addButton.click();
+
+    await waitFor(() => {
+      const attachedNow = getAttachedImages();
+      return attachedNow.some(sameImage) || attachedNow.length > countBeforeAdd;
+    }, `Thumbnail ${title.textContent.trim()} belum terlihat di kotak prompt.`, 5000);
+
+    return { name: title.textContent.trim(), alreadyAttached: false };
+  };
+
+  const findPromptEditor = () => {
+    return [...document.querySelectorAll('[role="textbox"][contenteditable="true"], [contenteditable="true"][role="textbox"]')]
+      .filter(isVisible)
+      .find(el => el.getAttribute("aria-label")?.includes("Apa yang ingin Anda buat") ||
+        el.getAttribute("data-placeholder") ||
+        el.classList.contains("ProseMirror")) || null;
+  };
+
+  const fillPrompt = async (prompt) => {
+    const editor = await waitFor(
+      findPromptEditor,
+      "Editor prompt Google Flow tidak ditemukan.",
+      5000
+    );
+
+    editor.focus();
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    selection.removeAllRanges();
+    selection.addRange(range);
+
+    const inserted = document.execCommand("insertText", false, prompt);
+    if (!inserted || editor.innerText.trim() !== prompt.trim()) {
+      throw new Error("Teks prompt tidak berhasil dimasukkan dengan aman ke editor Flow.");
+    }
+
+    return editor.innerText.trim();
+  };
+
+  const applyShot = async (shot) => {
+    if (!shot || typeof shot.prompt !== "string" || !shot.prompt.trim()) {
+      throw new Error("Paket shot tidak memiliki prompt.");
+    }
+
+    const attached = [];
+    const refs = Array.isArray(shot.references) ? shot.references.slice(0, 4) : [];
+
+    for (const ref of refs) {
+      attached.push(await attachReference(ref));
+    }
+
+    const promptText = await fillPrompt(shot.prompt);
+
+    return {
+      ok: true,
+      jobId: shot.jobId,
+      sceneId: shot.sceneId,
+      shotId: shot.shotId,
+      referenceCount: attached.length,
+      references: attached,
+      promptFilled: promptText === shot.prompt.trim(),
+      generatePressed: false
+    };
+  };
+
+  const applyPendingShot = async (requestId) => {
+    if (applyingShot) {
+      postResult("SHOT_APPLY_RESULT", {
+        ok: false,
+        error: "Proses pemasangan shot lain masih berjalan."
+      }, requestId);
+      return;
+    }
+
+    applyingShot = true;
+    postResult("SHOT_APPLY_STATUS", { stage: "fetching", message: "Mengambil paket shot dari AlurStudio." }, requestId);
+
+    try {
+      const shot = await requestPendingShot();
+      postResult("SHOT_APPLY_STATUS", {
+        stage: "applying",
+        jobId: shot.jobId,
+        sceneId: shot.sceneId,
+        shotId: shot.shotId
+      }, requestId);
+
+      const result = await applyShot(shot);
+      postResult("SHOT_APPLY_RESULT", result, requestId);
+      if (result.ok) {
+        chrome.runtime.sendMessage({ type: "OFC_CLEAR_PENDING_SHOT" }, () => {
+          if (chrome.runtime.lastError) {
+            console.warn("[OUR FLOW CONNECTOR] Paket selesai dipasang, tetapi antrean belum dapat dibersihkan:", chrome.runtime.lastError.message);
+          }
+        });
+      }
+    } catch (error) {
+      postResult("SHOT_APPLY_RESULT", {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        generatePressed: false
+      }, requestId);
+    } finally {
+      applyingShot = false;
+    }
+  };
+
+  const clearPendingShot = () => {
+    chrome.runtime.sendMessage({ type: "OFC_CLEAR_PENDING_SHOT" }, (response) => {
+      postResult("PENDING_SHOT_CLEARED",
+        response ?? { ok: false, error: chrome.runtime.lastError?.message });
+    });
+  };
+
+  window.__OFC_SCAN_FLOW_UI__ = scan;
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.type !== "OFC_APPLY_QUEUED_SHOT") return;
+    if (applyingShot) {
+      sendResponse({ accepted: false, error: "Proses pemasangan shot lain masih berjalan." });
+      return;
+    }
+    sendResponse({ accepted: true });
+    void applyPendingShot(message.requestId ?? null);
+  });
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || data.channel !== CHANNEL) return;
+    if (data.type === "OFC_SCAN_REQUEST") scan();
+    if (data.type === "OFC_APPLY_PENDING_SHOT") applyPendingShot(data.requestId ?? null);
+    if (data.type === "OFC_CLEAR_PENDING_SHOT") clearPendingShot();
+  });
+
+  chrome.runtime.sendMessage({ type: "OFC_FLOW_STATUS" }, (response) => {
+    postResult("FLOW_PAGE_READY", response ?? {
+      ok: false,
+      error: chrome.runtime.lastError?.message
+    });
+  });
+
+  window.setTimeout(scan, 1800);
+})();

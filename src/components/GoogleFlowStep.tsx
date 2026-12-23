@@ -21,6 +21,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Send,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -177,6 +178,7 @@ export function GoogleFlowStep({
   const [dragOverSceneId, setDragOverSceneId] = useState<string | null>(null);
   const pasteTargetSceneIdRef = useRef<string | null>(null);
   pasteTargetSceneIdRef.current = pasteTargetSceneId;
+  const pasteTargetShotIdRef = useRef<string | null>(null);
   const activeShotBySceneRef = useRef<Record<string, number>>({});
   activeShotBySceneRef.current = activeShotByScene;
   const uploadSlotHandlerRef = useRef<
@@ -186,6 +188,7 @@ export function GoogleFlowStep({
   const [showConsistencyDetails, setShowConsistencyDetails] = useState(false);
   const [showCloudflareModal, setShowCloudflareModal] = useState(false);
   const [generatingFluxShotKey, setGeneratingFluxShotKey] = useState<string | null>(null);
+  const [sendingFlowShotKey, setSendingFlowShotKey] = useState<string | null>(null);
   const [imageProvider, setImageProvider] = useState<ImageProviderId>(
     () => loadFlux2Prefs().provider,
   );
@@ -282,6 +285,75 @@ export function GoogleFlowStep({
       comicBgMode,
       samePoseReaction,
     });
+  };
+
+  const handleSendShotToGoogleFlow = async (scene: StoryScene, shotIndex: number) => {
+    const shotKey = `${scene.scene_id}:${shotIndex}`;
+    if (sendingFlowShotKey) return;
+    setSendingFlowShotKey(shotKey);
+    try {
+      const prompt = buildFullFlowPrompt(scene, shotIndex);
+      if (!prompt.trim()) throw new Error('Prompt Shot masih kosong.');
+
+      const characterIds = resolveSceneCharacterIds(projectRef.current, scene);
+      const references = characterIds.flatMap((characterId) => {
+        const character = projectRef.current.characters.find((item) => item.id === characterId);
+        const url = character?.reference_sheet_url?.trim();
+        if (!character || !url) return [];
+        let assetName = '';
+        try {
+          const pathname = new URL(url, window.location.origin).pathname;
+          assetName = decodeURIComponent(pathname.split('/').filter(Boolean).pop() || '');
+        } catch {
+          assetName = decodeURIComponent(url.split('/').filter(Boolean).pop() || '');
+        }
+        if (!assetName) return [];
+        return [{ name: character.name, assetName, url }];
+      });
+
+      if (references.length === 0) {
+        throw new Error('Character sheet belum memiliki Reference Sheet URL di data karakter AlurStudio. Isi/unggah reference sheet karakter terlebih dahulu.');
+      }
+
+      const jobId = `ofc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const requestId = jobId;
+      const response = await new Promise<any>((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          window.removeEventListener('message', onMessage);
+          reject(new Error('Koneksi ekstensi tidak merespons. Pastikan OUR FLOW CONNECTOR aktif dan halaman AlurStudio sudah di-refresh.'));
+        }, 8000);
+        const onMessage = (event: MessageEvent) => {
+          if (event.source !== window || event.origin !== window.location.origin) return;
+          if (event.data?.channel !== 'OUR_FLOW_CONNECTOR' || event.data?.type !== 'SHOT_QUEUED' || event.data?.requestId !== requestId) return;
+          window.clearTimeout(timeout);
+          window.removeEventListener('message', onMessage);
+          resolve(event.data.payload);
+        };
+        window.addEventListener('message', onMessage);
+        window.postMessage({
+          channel: 'OUR_FLOW_CONNECTOR',
+          type: 'QUEUE_SHOT',
+          requestId,
+          payload: {
+            jobId,
+            sceneId: scene.scene_id,
+            shotId: getSceneImages(scene)[shotIndex]?.id || (shotIndex === 0 ? 'primary' : `shot_${shotIndex}`),
+            prompt,
+            references,
+          },
+        }, window.location.origin);
+      });
+
+      if (!response?.ok) throw new Error(response?.error || 'Gagal mengantrekan Shot ke ekstensi.');
+      onNotify(
+        response.message || `Shot ${shotIndex + 1} masuk ke antrean OUR FLOW CONNECTOR.`,
+        response.flowApplyRequested ? 'success' : 'error',
+      );
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : 'Gagal mengirim Shot ke Google Flow.', 'error');
+    } finally {
+      setSendingFlowShotKey(null);
+    }
   };
 
   // Draft Bahasa Indonesia untuk edit manual. Data tetap disimpan dalam English.
@@ -1933,11 +2005,35 @@ export function GoogleFlowStep({
     scene: StoryScene,
     shotIndex: number,
   ) => {
+    const selectedShot = getSceneImages(scene)[shotIndex];
+    const targetShotId =
+      selectedShot?.id || (shotIndex === 0 ? 'primary' : `shot_${shotIndex}`);
+    pasteTargetShotIdRef.current = targetShotId;
     setPasteTargetSceneId(scene.scene_id);
     setActiveShotByScene((prev) => ({
       ...prev,
       [scene.scene_id]: shotIndex,
     }));
+
+    const uploadToArmedTarget = async (files: File[]) => {
+      const latestProject = projectRef.current;
+      const latestScene = latestProject.scenes.find(
+        (item) => item.scene_id === scene.scene_id,
+      );
+      if (!latestScene) {
+        onNotify('Scene tujuan paste sudah tidak ditemukan. Gambar tidak diunggah.', 'error');
+        return;
+      }
+      const latestShotIndex = getSceneImages(latestScene).findIndex(
+        (item, index) =>
+          (item.id || (index === 0 ? 'primary' : `shot_${index}`)) === targetShotId,
+      );
+      if (latestShotIndex < 0) {
+        onNotify('Shot tujuan paste sudah berubah atau tidak ditemukan. Gambar tidak diunggah.', 'error');
+        return;
+      }
+      await handleUploadToActiveSlot(latestScene, latestShotIndex, files);
+    };
 
     if (
       typeof navigator !== 'undefined' &&
@@ -1945,33 +2041,45 @@ export function GoogleFlowStep({
       typeof navigator.clipboard.read === 'function'
     ) {
       try {
-        const clipboardItems = await navigator.clipboard.read();
-        const imageFiles: File[] = [];
-        for (const item of clipboardItems) {
-          const imageType = item.types.find((t) => t.startsWith('image/'));
-          if (imageType) {
+        // Read once immediately while the click's clipboard permission is active.
+        // Then wait briefly and read again so a just-copied Google Flow image can
+        // replace a stale clipboard snapshot before we upload anything.
+        const readClipboardImages = async () => {
+          const items = await navigator.clipboard.read();
+          const files: File[] = [];
+          for (const item of items) {
+            const imageType = item.types.find((t) => t.startsWith('image/'));
+            if (!imageType) continue;
             const blob = await item.getType(imageType);
-            const ext = imageType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
-            imageFiles.push(
+            const ext =
+              imageType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
+            files.push(
               new File([blob], `flow_paste_${Date.now()}.${ext}`, {
                 type: imageType,
               }),
             );
           }
-        }
+          return files;
+        };
+
+        await readClipboardImages();
+        await new Promise((resolve) => window.setTimeout(resolve, 900));
+        const latestRead = await readClipboardImages();
+        const imageFiles = latestRead;
+
         if (imageFiles.length > 0) {
-          await handleUploadToActiveSlot(scene, shotIndex, imageFiles);
+          await uploadToArmedTarget(imageFiles);
           return;
         }
         onNotify(
-          'Clipboard belum berisi gambar. Klik kanan gambar di Google Flow lalu pilih "Copy image" / "Salin gambar", lalu klik Tempel atau tekan Ctrl+V.',
+          'Clipboard belum berisi gambar. Salin ulang gambar dari Google Flow, tunggu sebentar, lalu klik Tempel.',
           'error',
         );
         return;
       } catch {
-        // Cross-origin iframe or browser denied direct clipboard.read(); guide instant Ctrl+V fallback
+        // Clipboard permission may expire during the second read. Keep Ctrl+V as fallback.
         onNotify(
-          `Slot ${scene.badge || scene.scene_id} (Shot ${shotIndex + 1}) siap! Tekan Ctrl+V (atau Cmd+V) sekarang untuk menempel gambar langsung.`,
+          `Slot ${scene.badge || scene.scene_id} (Shot ${shotIndex + 1}) siap! Tekan Ctrl+V (atau Cmd+V) untuk menempel gambar langsung.`,
           'success',
         );
         return;
@@ -1979,7 +2087,7 @@ export function GoogleFlowStep({
     }
 
     onNotify(
-      `Slot ${scene.badge || scene.scene_id} (Shot ${shotIndex + 1}) siap! Tekan Ctrl+V (atau Cmd+V) sekarang untuk menempel gambar langsung.`,
+      `Slot ${scene.badge || scene.scene_id} (Shot ${shotIndex + 1}) siap! Tekan Ctrl+V (atau Cmd+V) untuk menempel gambar langsung.`,
       'success',
     );
   };
@@ -2010,36 +2118,81 @@ export function GoogleFlowStep({
       if (!latestProject.scenes.length) return;
 
       const armedId = pasteTargetSceneIdRef.current;
-      let targetScene = armedId
-        ? latestProject.scenes.find((s) => s.scene_id === armedId)
-        : undefined;
-      let targetShotIdx = targetScene
-        ? activeShotBySceneRef.current[targetScene.scene_id] ?? 0
-        : 0;
+      const armedShotId = pasteTargetShotIdRef.current;
+      if (!armedId || !armedShotId) {
+        onNotify(
+          'Pilih Shot tujuan dengan tombol Tempel terlebih dahulu. Gambar tidak ditempel agar tidak masuk ke shot yang salah.',
+          'error',
+        );
+        return;
+      }
 
-      if (!targetScene) {
-        // Auto-pick the first scene/shot that still needs an image
-        for (const sc of latestProject.scenes) {
-          const shots = getSceneImages(sc);
-          const emptyIdx = shots.findIndex((sh) => !sh.image_url);
-          if (emptyIdx >= 0) {
-            targetScene = sc;
-            targetShotIdx = emptyIdx;
-            break;
+      const destinationScene = latestProject.scenes.find(
+        (item) => item.scene_id === armedId,
+      );
+      if (!destinationScene) {
+        onNotify('Scene tujuan paste sudah tidak ditemukan. Gambar tidak diunggah.', 'error');
+        return;
+      }
+      const destinationShotIdx = getSceneImages(destinationScene).findIndex(
+        (item, index) =>
+          (item.id || (index === 0 ? 'primary' : `shot_${index}`)) === armedShotId,
+      );
+      if (destinationShotIdx < 0) {
+        onNotify('Shot tujuan paste sudah tidak ditemukan. Gambar tidak diunggah.', 'error');
+        return;
+      }
+
+      // Keyboard paste can arrive before Google Flow finishes updating the OS
+      // clipboard. Wait briefly, then prefer a fresh Clipboard API read.
+      void (async () => {
+        let filesToUpload = pastedImages;
+        if (
+          typeof navigator !== 'undefined' &&
+          navigator.clipboard &&
+          typeof navigator.clipboard.read === 'function'
+        ) {
+          try {
+            await new Promise((resolve) => window.setTimeout(resolve, 900));
+            const clipboardItems = await navigator.clipboard.read();
+            const freshFiles: File[] = [];
+            for (const item of clipboardItems) {
+              const imageType = item.types.find((type) => type.startsWith('image/'));
+              if (!imageType) continue;
+              const blob = await item.getType(imageType);
+              const ext =
+                imageType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
+              freshFiles.push(
+                new File([blob], `flow_paste_${Date.now()}.${ext}`, {
+                  type: imageType,
+                }),
+              );
+            }
+            if (freshFiles.length > 0) filesToUpload = freshFiles;
+          } catch {
+            // If clipboard permission is unavailable, use the browser paste payload.
           }
         }
-      }
-      if (!targetScene) {
-        targetScene = latestProject.scenes[0];
-        targetShotIdx = activeShotBySceneRef.current[targetScene.scene_id] ?? 0;
-      }
-
-      setPasteTargetSceneId(targetScene.scene_id);
-      setActiveShotByScene((prev) => ({
-        ...prev,
-        [targetScene!.scene_id]: targetShotIdx,
-      }));
-      void uploadSlotHandlerRef.current?.(targetScene, targetShotIdx, pastedImages);
+        const currentProject = projectRef.current;
+        const currentScene = currentProject.scenes.find(
+          (item) => item.scene_id === armedId,
+        );
+        const currentShotIndex = currentScene
+          ? getSceneImages(currentScene).findIndex(
+              (item, index) =>
+                (item.id || (index === 0 ? 'primary' : `shot_${index}`)) === armedShotId,
+            )
+          : -1;
+        if (!currentScene || currentShotIndex < 0) {
+          onNotify('Scene atau Shot tujuan berubah sebelum paste selesai. Gambar tidak diunggah.', 'error');
+          return;
+        }
+        await uploadSlotHandlerRef.current?.(
+          currentScene,
+          currentShotIndex,
+          filesToUpload,
+        );
+      })();
     };
 
     window.addEventListener('paste', onWindowPaste);
@@ -4386,6 +4539,20 @@ export function GoogleFlowStep({
                               ? 'Generate Ulang'
                               : `Generate Shot ${activeShotIdx + 1}`}
                         </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(sendingFlowShotKey) || isUploading}
+                        onClick={() => void handleSendShotToGoogleFlow(scene, activeShotIdx)}
+                        title={`Kirim prompt Shot ${activeShotIdx + 1} dan character sheet terkait ke Google Flow`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-md transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                      >
+                        {sendingFlowShotKey === `${scene.scene_id}:${activeShotIdx}` ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        <span>{sendingFlowShotKey === `${scene.scene_id}:${activeShotIdx}` ? 'Mengirim...' : 'Kirim ke Flow'}</span>
                       </button>
                       <button
                         type="button"

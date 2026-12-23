@@ -2046,12 +2046,50 @@ export function GoogleFlowStep({
         targetShotIdx = activeShotBySceneRef.current[targetScene.scene_id] ?? 0;
       }
 
-      setPasteTargetSceneId(targetScene.scene_id);
+      const destinationScene = targetScene;
+      const destinationShotIdx = targetShotIdx;
+      setPasteTargetSceneId(destinationScene.scene_id);
       setActiveShotByScene((prev) => ({
         ...prev,
-        [targetScene!.scene_id]: targetShotIdx,
+        [destinationScene.scene_id]: destinationShotIdx,
       }));
-      void uploadSlotHandlerRef.current?.(targetScene, targetShotIdx, pastedImages);
+
+      // Keyboard paste can arrive before Google Flow finishes updating the OS
+      // clipboard. Wait briefly, then prefer a fresh Clipboard API read.
+      void (async () => {
+        let filesToUpload = pastedImages;
+        if (
+          typeof navigator !== 'undefined' &&
+          navigator.clipboard &&
+          typeof navigator.clipboard.read === 'function'
+        ) {
+          try {
+            await new Promise((resolve) => window.setTimeout(resolve, 900));
+            const clipboardItems = await navigator.clipboard.read();
+            const freshFiles: File[] = [];
+            for (const item of clipboardItems) {
+              const imageType = item.types.find((type) => type.startsWith('image/'));
+              if (!imageType) continue;
+              const blob = await item.getType(imageType);
+              const ext =
+                imageType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
+              freshFiles.push(
+                new File([blob], `flow_paste_${Date.now()}.${ext}`, {
+                  type: imageType,
+                }),
+              );
+            }
+            if (freshFiles.length > 0) filesToUpload = freshFiles;
+          } catch {
+            // If clipboard permission is unavailable, use the browser paste payload.
+          }
+        }
+        await uploadSlotHandlerRef.current?.(
+          destinationScene,
+          destinationShotIdx,
+          filesToUpload,
+        );
+      })();
     };
 
     window.addEventListener('paste', onWindowPaste);

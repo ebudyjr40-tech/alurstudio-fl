@@ -183,11 +183,19 @@
     const imageSrc = image?.currentSrc || image?.src || "";
     if (!imageSrc) throw new Error(`Thumbnail asset ${title.textContent.trim()} tidak memiliki sumber gambar.`);
 
-    const alreadyAttached = [...document.querySelectorAll('img[alt="Gambar bahan"]')]
-      .filter(isVisible)
-      .some(img => (img.currentSrc || img.src) === imageSrc);
+    const getAttachedImages = () => [...document.querySelectorAll('img[alt="Gambar bahan"]')]
+      .filter(isVisible);
 
-    if (alreadyAttached) {
+    const sameImage = (img) => {
+      const attachedLocation = safeImageLocation(img.currentSrc || img.src);
+      const cardLocation = safeImageLocation(imageSrc);
+      return Boolean(attachedLocation && cardLocation &&
+        attachedLocation.origin === cardLocation.origin &&
+        attachedLocation.path === cardLocation.path);
+    };
+
+    const attachedBefore = getAttachedImages();
+    if (attachedBefore.some(sameImage)) {
       return { name: title.textContent.trim(), alreadyAttached: true };
     }
 
@@ -200,12 +208,12 @@
           button.innerText.trim() === "Add to prompt") || null;
     }, "Tombol Tambahkan ke perintah tidak muncul setelah memilih character sheet.", 4000);
 
+    const countBeforeAdd = getAttachedImages().length;
     addButton.click();
 
     await waitFor(() => {
-      return [...document.querySelectorAll('img[alt="Gambar bahan"]')]
-        .filter(isVisible)
-        .some(img => (img.currentSrc || img.src) === imageSrc);
+      const attachedNow = getAttachedImages();
+      return attachedNow.some(sameImage) || attachedNow.length > countBeforeAdd;
     }, `Thumbnail ${title.textContent.trim()} belum terlihat di kotak prompt.`, 5000);
 
     return { name: title.textContent.trim(), alreadyAttached: false };

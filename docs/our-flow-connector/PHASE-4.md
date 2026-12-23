@@ -12,7 +12,7 @@ Return a user-generated Google Flow image to the exact AlurStudio scene and shot
 - The connector must never press Generate.
 - Interact only with visible Google Flow result controls and visible result media.
 - Do not use private/undocumented Google APIs, cookies, auth tokens, or hidden endpoints.
-- Do not guess result selectors, image URLs, or download controls. Inspect the live result UI first.
+- Use the user's visible Google Flow Copy action and the existing AlurStudio clipboard paste flow as the primary transfer path. Do not use hidden APIs, result URLs, or download interception.
 - Preserve the originating `jobId`, `sceneId`, and `shotId` throughout the return path.
 - Do not overwrite a different scene/shot if the target no longer exists. Report a clear error instead.
 
@@ -33,4 +33,8 @@ Return a user-generated Google Flow image to the exact AlurStudio scene and shot
 
 ## Current status
 
-Phase 4 is in reconnaissance/planning only. No result-capture code is approved until a real generated-result page has been inspected. The next required input is one completed test image in the Google Flow project and a fresh UI scan of that result state.
+- Live Google Flow result page inspected. The visible result detail UI exposes `Download media`; the user confirmed that Google Flow's visible Copy action is available and prefers Copy → Paste.
+- Existing AlurStudio clipboard paste path has been tested for the paste button and keyboard Ctrl+V, including stale-clipboard protection and scene switching.
+- Commit `f447dad` hardened keyboard paste against stale clipboard data.
+- Commit `c1ae26f` binds paste to the exact armed scene ID and shot ID, re-resolves the current shot index immediately before upload, and rejects missing targets rather than falling back to another shot.
+- The full Google Flow → AlurStudio round trip still requires a user acceptance test after the latest commit. Do not mark Phase 4 complete until that test passes.

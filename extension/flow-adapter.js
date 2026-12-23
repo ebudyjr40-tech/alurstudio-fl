@@ -88,6 +88,15 @@
 
   window.__OFC_SCAN_FLOW_UI__ = scan;
 
+  // DevTools page context cannot directly call globals from an isolated
+  // content-script world. Accept a same-window message as a safe scan trigger.
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || data.channel !== "OUR_FLOW_CONNECTOR" || data.type !== "OFC_SCAN_REQUEST") return;
+    scan();
+  });
+
   chrome.runtime.sendMessage({ type: "OFC_FLOW_STATUS" }, (response) => {
     window.postMessage({
       channel: "OUR_FLOW_CONNECTOR",

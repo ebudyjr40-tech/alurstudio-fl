@@ -28,11 +28,11 @@
     try {
       pendingFiles = files.map((item) => {
         if (typeof item?.dataUrl !== "string" ||
-            !/^data:image\\/[a-z0-9.+-]+;base64,/i.test(item.dataUrl)) {
+            !/^data:image\/[a-z0-9.+-]+;base64,/i.test(item.dataUrl)) {
           throw new Error("Data gambar tidak valid.");
         }
         const [header, encoded] = item.dataUrl.split(",", 2);
-        const mimeType = header.match(/^data:(image\\/[a-z0-9.+-]+);base64$/i)?.[1] || item.mimeType || "image/png";
+        const mimeType = header.match(/^data:(image\/[a-z0-9.+-]+);base64$/i)?.[1] || item.mimeType || "image/png";
         const binary = atob(encoded);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);

@@ -36,11 +36,16 @@ function validateShot(payload) {
   if (!jobId || !sceneId || !shotId || !prompt) return null;
 
   const references = Array.isArray(payload.references)
-    ? payload.references.slice(0, 4).map((ref) => {
+    ? payload.references.slice(0, 8).map((ref) => {
         const name = cleanText(ref?.name, 120);
+        const displayName = cleanText(ref?.displayName, 180);
+        const slotId = cleanText(ref?.slotId, 40);
+        const aliases = Array.isArray(ref?.aliases)
+          ? ref.aliases.slice(0, 6).map((value) => cleanText(value, 180)).filter(Boolean)
+          : [];
         const assetName = cleanText(ref?.assetName, 180);
         const url = cleanText(ref?.url, 2000);
-        if (!name && !assetName) return null;
+        if (!name && !assetName && !displayName) return null;
         if (url) {
           try {
             const parsed = new URL(url);
@@ -49,7 +54,14 @@ function validateShot(payload) {
             return null;
           }
         }
-        return { name: name || assetName, assetName, ...(url ? { url } : {}) };
+        return {
+          name: name || displayName || assetName,
+          displayName,
+          slotId,
+          aliases,
+          assetName,
+          ...(url ? { url } : {})
+        };
       }).filter(Boolean)
     : [];
 

@@ -1,8 +1,52 @@
 // OUR FLOW CONNECTOR — Manifest V3 service worker.
-// Phase 1 intentionally implements only a safe connection handshake.
-// No Google Flow selectors or generation automation are assumed yet.
+// Relays one explicitly queued AlurStudio shot to the visible Google Flow tab.
+// This phase does not click, type, upload, or generate inside Google Flow.
 
 const APP_TAB_URLS = ["http://localhost/", "http://127.0.0.1/"];
+const FLOW_TAB_PREFIXES = ["https://flow.google.com/", "https://labs.google/"];
+const QUEUE_KEY = "ofc_pending_shot_v1";
+
+function isFlowUrl(url = "") {
+  return FLOW_TAB_PREFIXES.some((prefix) => url.startsWith(prefix));
+}
+
+function cleanText(value, max = 12000) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function validateShot(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const jobId = cleanText(payload.jobId, 120);
+  const sceneId = cleanText(payload.sceneId, 160);
+  const shotId = cleanText(payload.shotId, 160);
+  const prompt = cleanText(payload.prompt, 12000);
+  if (!jobId || !sceneId || !shotId || !prompt) return null;
+
+  const references = Array.isArray(payload.references)
+    ? payload.references.slice(0, 4).map((ref) => {
+        const name = cleanText(ref?.name, 120);
+        const url = cleanText(ref?.url, 2000);
+        if (!name || !url) return null;
+        try {
+          const parsed = new URL(url);
+          if (!["https:", "http:"].includes(parsed.protocol)) return null;
+        } catch {
+          return null;
+        }
+        return { name, url };
+      }).filter(Boolean)
+    : [];
+
+  return {
+    jobId,
+    sceneId,
+    shotId,
+    prompt,
+    references,
+    queuedAt: new Date().toISOString(),
+    status: "queued"
+  };
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== "string") return;
@@ -12,7 +56,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       ok: true,
       connector: "OUR FLOW CONNECTOR",
       version: chrome.runtime.getManifest().version,
-      phase: 1
+      phase: 2
     });
     return;
   }
@@ -20,14 +64,53 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "OFC_FLOW_STATUS") {
     sendResponse({
       ok: true,
-      connected: Boolean(sender.tab?.url?.startsWith("https://labs.google/")),
+      connected: isFlowUrl(sender.tab?.url || ""),
       tabId: sender.tab?.id ?? null
     });
     return;
   }
 
+  if (message.type === "OFC_QUEUE_SHOT") {
+    const senderUrl = sender.url || sender.tab?.url || "";
+    if (!APP_TAB_URLS.some((prefix) => senderUrl.startsWith(prefix))) {
+      sendResponse({ ok: false, error: "Permintaan harus berasal dari AlurStudio lokal." });
+      return;
+    }
+    const shot = validateShot(message.payload);
+    if (!shot) {
+      sendResponse({ ok: false, error: "Paket shot tidak valid atau prompt kosong." });
+      return;
+    }
+    chrome.storage.local.set({ [QUEUE_KEY]: shot })
+      .then(() => sendResponse({ ok: true, jobId: shot.jobId, referenceCount: shot.references.length }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+
+  if (message.type === "OFC_GET_PENDING_SHOT") {
+    if (!isFlowUrl(sender.tab?.url || "")) {
+      sendResponse({ ok: false, error: "Paket hanya dapat diambil dari tab Google Flow." });
+      return;
+    }
+    chrome.storage.local.get(QUEUE_KEY)
+      .then((data) => sendResponse({ ok: true, shot: data[QUEUE_KEY] || null }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+
+  if (message.type === "OFC_CLEAR_PENDING_SHOT") {
+    if (!isFlowUrl(sender.tab?.url || "")) {
+      sendResponse({ ok: false, error: "Paket hanya dapat dihapus dari tab Google Flow." });
+      return;
+    }
+    chrome.storage.local.remove(QUEUE_KEY)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+
   if (message.type === "OFC_OPEN_FLOW") {
-    chrome.tabs.create({ url: "https://labs.google/fx/tools/flow" })
+    chrome.tabs.create({ url: "https://flow.google.com/" })
       .then((tab) => sendResponse({ ok: true, tabId: tab.id }))
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;

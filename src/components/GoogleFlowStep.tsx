@@ -345,7 +345,10 @@ export function GoogleFlowStep({
       });
 
       if (!response?.ok) throw new Error(response?.error || 'Gagal mengantrekan Shot ke ekstensi.');
-      onNotify(`Shot ${shotIndex + 1} berhasil dikirim ke antrean OUR FLOW CONNECTOR beserta ${references.length} character sheet. Buka tab Google Flow untuk memasangnya ke composer.`, 'success');
+      onNotify(
+        response.message || `Shot ${shotIndex + 1} masuk ke antrean OUR FLOW CONNECTOR.`,
+        response.flowApplyRequested ? 'success' : 'error',
+      );
     } catch (error) {
       onNotify(error instanceof Error ? error.message : 'Gagal mengirim Shot ke Google Flow.', 'error');
     } finally {

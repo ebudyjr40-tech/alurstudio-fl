@@ -50,7 +50,7 @@ function validateShot(payload) {
           : "";
         const mimeType = cleanText(ref?.mimeType, 80);
         if (!name && !assetName && !displayName) return null;
-        if (!dataUrl || !/^data:image\\/[a-z0-9.+-]+;base64,/i.test(dataUrl)) return null;
+        if (!dataUrl || !/^data:image\/[a-z0-9.+-]+;base64,/i.test(dataUrl)) return null;
         if (url) {
           try {
             const parsed = new URL(url);

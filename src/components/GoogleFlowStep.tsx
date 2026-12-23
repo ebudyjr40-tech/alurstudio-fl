@@ -1966,7 +1966,7 @@ export function GoogleFlowStep({
           return files;
         };
 
-        const firstRead = await readClipboardImages();
+        await readClipboardImages();
         await new Promise((resolve) => window.setTimeout(resolve, 900));
         const latestRead = await readClipboardImages();
         const imageFiles = latestRead;

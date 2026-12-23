@@ -1,9 +1,14 @@
 {
   "manifest_version": 3,
   "name": "OUR FLOW CONNECTOR",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Connects AlurStudio scenes to Google Flow through the visible browser interface.",
-  "permissions": ["storage", "tabs", "downloads", "scripting"],
+  "permissions": [
+    "storage",
+    "tabs",
+    "downloads",
+    "scripting"
+  ],
   "host_permissions": [
     "https://flow.google.com/*",
     "https://labs.google/*",
@@ -16,13 +21,23 @@
   },
   "content_scripts": [
     {
-      "matches": ["http://localhost/*", "http://127.0.0.1/*"],
-      "js": ["app-bridge.js"],
+      "matches": [
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "app-bridge.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://flow.google.com/*", "https://labs.google/*"],
-      "js": ["flow-adapter.js"],
+      "matches": [
+        "https://flow.google.com/*",
+        "https://labs.google/*"
+      ],
+      "js": [
+        "flow-adapter.js"
+      ],
       "run_at": "document_idle"
     }
   ],

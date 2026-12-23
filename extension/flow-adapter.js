@@ -121,7 +121,13 @@
   });
 
   const referenceCandidates = (ref) => {
-    const values = [ref?.assetName, ref?.name];
+    const values = [
+      ref?.assetName,
+      ref?.displayName,
+      ref?.name,
+      ref?.slotId,
+      ...(Array.isArray(ref?.aliases) ? ref.aliases : [])
+    ];
     if (typeof ref?.url === "string") {
       try {
         const path = new URL(ref.url, location.href).pathname;
@@ -131,6 +137,13 @@
     }
     return [...new Set(values.map(value => String(value || "").trim()).filter(Boolean))];
   };
+
+  const normalizeAssetLabel = (value) => String(value || "")
+    .normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/\\.[a-z0-9]{2,5}$/i, "")
+    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .trim();
 
   const findIngredientsButton = () => {
     return [...document.querySelectorAll("button")]
@@ -173,7 +186,17 @@
     const title = await waitFor(() => {
       const titles = [...document.querySelectorAll(".cdk-overlay-container .asset-title")]
         .filter(isVisible);
-      return titles.find(el => candidates.includes(el.textContent.trim())) || null;
+      return titles.find(el => {
+        const titleText = el.textContent.trim();
+        const normalizedTitle = normalizeAssetLabel(titleText);
+        return candidates.some(candidate => {
+          const normalizedCandidate = normalizeAssetLabel(candidate);
+          return normalizedCandidate &&
+            (normalizedTitle === normalizedCandidate ||
+             normalizedTitle.startsWith(normalizedCandidate + " ") ||
+             normalizedCandidate.startsWith(normalizedTitle + " "));
+        });
+      }) || null;
     }, `Character sheet tidak ditemukan di Ingredients. Nama yang dicari: ${candidates.join(" / ")}`, 4500);
 
     const card = title.closest("button.asset-item");
@@ -255,7 +278,7 @@
     }
 
     const attached = [];
-    const refs = Array.isArray(shot.references) ? shot.references.slice(0, 4) : [];
+    const refs = Array.isArray(shot.references) ? shot.references.slice(0, 8) : [];
 
     for (const ref of refs) {
       attached.push(await attachReference(ref));

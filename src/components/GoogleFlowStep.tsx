@@ -308,7 +308,14 @@ export function GoogleFlowStep({
           assetName = decodeURIComponent(url.split('/').filter(Boolean).pop() || '');
         }
         if (!assetName) return [];
-        return [{ name: character.name, assetName, url }];
+        return [{
+          name: character.name,
+          displayName: `${character.id.toUpperCase()} · ${character.name}`,
+          slotId: character.id,
+          aliases: [character.id, character.id.toUpperCase(), `${character.id.toUpperCase()} · ${character.name}`],
+          assetName,
+          url,
+        }];
       });
 
       if (references.length === 0) {

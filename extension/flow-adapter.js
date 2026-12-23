@@ -1,5 +1,5 @@
 // Google Flow page adapter — visible UI diagnostics + shot composer automation.
-// Uses only visible Google Flow UI controls. It never presses Generate.
+// Uses visible Google Flow UI controls. Starts generation by sending Enter after verification.
 
 (() => {
   if (window.__OFC_FLOW_ADAPTER_READY__) return;
@@ -285,6 +285,31 @@
     }
 
     const promptText = await fillPrompt(shot.prompt);
+    if (promptText !== shot.prompt.trim()) {
+      throw new Error("Verifikasi prompt gagal; Enter tidak dikirim.");
+    }
+    if (attached.length !== refs.length) {
+      throw new Error("Tidak semua Character Sheet berhasil dipasang; Enter tidak dikirim.");
+    }
+
+    const editor = findPromptEditor();
+    if (!editor || editor.innerText.trim() !== shot.prompt.trim()) {
+      throw new Error("Editor prompt berubah sebelum Enter; proses generate dibatalkan.");
+    }
+
+    // Send Enter to the visible prompt editor only after prompt and all references are verified.
+    editor.focus();
+    const enterInit = {
+      key: "Enter",
+      code: "Enter",
+      keyCode: 13,
+      which: 13,
+      bubbles: true,
+      cancelable: true
+    };
+    editor.dispatchEvent(new KeyboardEvent("keydown", enterInit));
+    editor.dispatchEvent(new KeyboardEvent("keypress", enterInit));
+    editor.dispatchEvent(new KeyboardEvent("keyup", enterInit));
 
     return {
       ok: true,
@@ -293,8 +318,9 @@
       shotId: shot.shotId,
       referenceCount: attached.length,
       references: attached,
-      promptFilled: promptText === shot.prompt.trim(),
-      generatePressed: false
+      promptFilled: true,
+      generatePressed: true,
+      generateMethod: "Enter"
     };
   };
 

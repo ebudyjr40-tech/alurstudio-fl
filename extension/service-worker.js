@@ -40,14 +40,16 @@ function validateShot(payload) {
         const name = cleanText(ref?.name, 120);
         const assetName = cleanText(ref?.assetName, 180);
         const url = cleanText(ref?.url, 2000);
-        if ((!name && !assetName) || !url) return null;
-        try {
-          const parsed = new URL(url);
-          if (!["https:", "http:"].includes(parsed.protocol)) return null;
-        } catch {
-          return null;
+        if (!name && !assetName) return null;
+        if (url) {
+          try {
+            const parsed = new URL(url);
+            if (!["https:", "http:"].includes(parsed.protocol)) return null;
+          } catch {
+            return null;
+          }
         }
-        return { name: name || assetName, assetName, url };
+        return { name: name || assetName, assetName, ...(url ? { url } : {}) };
       }).filter(Boolean)
     : [];
 

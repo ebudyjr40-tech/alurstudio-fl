@@ -1,5 +1,5 @@
 // Google Flow page adapter — visible UI diagnostics + shot composer automation.
-// Uses visible Google Flow UI controls. Starts generation by sending Enter after verification.
+// Uses visible Google Flow UI controls. Uploads references through Flow's native file input and dispatches Enter after verification.
 
 (() => {
   if (window.__OFC_FLOW_ADAPTER_READY__) return;
@@ -394,8 +394,8 @@
       referenceCount: attached.length,
       references: attached,
       promptFilled: true,
-      generatePressed: true,
-      generateMethod: "Enter"
+      generatePressed: false,
+      generateMethod: "Enter-dispatched-unverified"
     };
   };
 

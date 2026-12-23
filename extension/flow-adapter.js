@@ -192,14 +192,14 @@
   };
 
   const uploadReference = async (ref) => {
-    if (!ref?.dataUrl || !/^data:image\\/[a-z0-9.+-]+;base64,/i.test(ref.dataUrl)) {
+    if (!ref?.dataUrl || !/^data:image\/[a-z0-9.+-]+;base64,/i.test(ref.dataUrl)) {
       throw new Error(`Data gambar Character Sheet ${ref?.displayName || ref?.name || ""} tidak tersedia. Kirim ulang Shot dari AlurStudio.`);
     }
 
     const filename = ref.assetName || `${ref.slotId || "character"}-reference.png`;
     const uploadButton = await waitFor(() => [...document.querySelectorAll("button")]
       .filter(isVisible)
-      .find(button => cleanLabel(button.innerText) === "Upload media" ||
+      .find(button => cleanLabel(button.innerText).includes("Upload media") ||
         cleanLabel(button.getAttribute("aria-label")) === "Upload media") || null,
       "Tombol Upload media tidak ditemukan di Google Flow.", 8000);
 
@@ -239,8 +239,6 @@
     const result = await ack;
     console.info("[OUR FLOW CONNECTOR] File diserahkan ke input upload Flow:", result.files);
 
-    // Reopen the Ingredients menu after the upload event; wait for Flow to index the asset.
-    await waitFor(async () => true, "Upload event belum selesai.", 100);
   };
 
   const ensureReferenceUploaded = async (ref) => {

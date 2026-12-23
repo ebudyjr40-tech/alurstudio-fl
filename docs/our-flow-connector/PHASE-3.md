@@ -87,3 +87,21 @@ window.postMessage({
 - Does not upload an image from the AlurStudio URL; the matching asset must already be present in the Flow Ingredients library.
 - Exact asset-title matching is intentional to prevent attaching the wrong character.
 - This phase does not yet add an AlurStudio UI button or detect/download/import generated results.
+
+
+## Manual acceptance test — user confirmed
+
+On 2026-12-24, the user confirmed the Phase 3 result in the active Google Flow project:
+
+- The selected character reference thumbnail appeared in the prompt composer.
+- The requested prompt text appeared in the prompt editor.
+- The composer was ready for the user to submit manually.
+- The connector did not press Generate.
+
+This confirms the visible-composer handoff for the tested reference and prompt. It does not yet validate generated-result capture or return to AlurStudio; those are Phase 4 work.
+
+## Phase 3 acceptance boundary
+
+Accepted: queue packet, retrieve pending shot, attach the tested existing Ingredients asset, and fill the prompt composer.
+
+Not yet accepted: generated image detection, image transfer, AlurStudio upload, and exact target-slot update.

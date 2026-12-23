@@ -1969,7 +1969,7 @@ export function GoogleFlowStep({
         const firstRead = await readClipboardImages();
         await new Promise((resolve) => window.setTimeout(resolve, 900));
         const latestRead = await readClipboardImages();
-        const imageFiles = latestRead.length > 0 ? latestRead : firstRead;
+        const imageFiles = latestRead;
 
         if (imageFiles.length > 0) {
           await handleUploadToActiveSlot(scene, shotIndex, imageFiles);

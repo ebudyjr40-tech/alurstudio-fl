@@ -1,0 +1,6 @@
+{
+  "name": "AlurStudio — Pipeline Video Storytelling",
+  "description": "Studio pipeline video storytelling 2D semi-otomatis dengan Gemini API, manajemen prompt & aset Google Flow, ElevenLabs VO, pratinjau interaktif detour-and-merge, render FFmpeg MP4, dan kirim Telegram.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

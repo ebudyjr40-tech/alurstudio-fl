@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    color: #0f172a;
+    background-color: #f8fafc;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth Ken Burns camera animations for interactive preview */
+@keyframes kb-zoom-in {
+  0% { transform: scale(1) translate3d(0, 0, 0); }
+  100% { transform: scale(1.1) translate3d(0, -1%, 0); }
+}
+
+@keyframes kb-zoom-out {
+  0% { transform: scale(1.1) translate3d(0, 0, 0); }
+  100% { transform: scale(1) translate3d(0, 0, 0); }
+}
+
+@keyframes kb-pan-left {
+  0% { transform: scale(1.08) translate3d(3%, 0, 0); }
+  100% { transform: scale(1.08) translate3d(-3%, 0, 0); }
+}
+
+@keyframes kb-pan-right {
+  0% { transform: scale(1.08) translate3d(-3%, 0, 0); }
+  100% { transform: scale(1.08) translate3d(3%, 0, 0); }
+}
+
+.animate-kb-zoom-in {
+  animation: kb-zoom-in 10s linear forwards;
+}
+
+.animate-kb-zoom-out {
+  animation: kb-zoom-out 10s linear forwards;
+}
+
+.animate-kb-pan-left {
+  animation: kb-pan-left 10s linear forwards;
+}
+
+.animate-kb-pan-right {
+  animation: kb-pan-right 10s linear forwards;
+}
+
+@keyframes shot-crossfade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes shot-crossfade-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-shot-crossfade {
+  animation: shot-crossfade-in 0.85s cubic-bezier(0.45, 0, 0.55, 1) forwards;
+  will-change: opacity;
+}
+
+.animate-shot-crossfade-out {
+  animation: shot-crossfade-out 0.85s cubic-bezier(0.45, 0, 0.55, 1) forwards;
+  will-change: opacity;
+}
+
+.kb-paused {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-kb-zoom-in,
+  .animate-kb-zoom-out,
+  .animate-kb-pan-left,
+  .animate-kb-pan-right,
+  .animate-shot-crossfade,
+  .animate-shot-crossfade-out {
+    animation: none;
+  }
+}

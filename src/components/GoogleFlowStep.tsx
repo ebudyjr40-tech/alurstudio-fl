@@ -1945,33 +1945,45 @@ export function GoogleFlowStep({
       typeof navigator.clipboard.read === 'function'
     ) {
       try {
-        const clipboardItems = await navigator.clipboard.read();
-        const imageFiles: File[] = [];
-        for (const item of clipboardItems) {
-          const imageType = item.types.find((t) => t.startsWith('image/'));
-          if (imageType) {
+        // Read once immediately while the click's clipboard permission is active.
+        // Then wait briefly and read again so a just-copied Google Flow image can
+        // replace a stale clipboard snapshot before we upload anything.
+        const readClipboardImages = async () => {
+          const items = await navigator.clipboard.read();
+          const files: File[] = [];
+          for (const item of items) {
+            const imageType = item.types.find((t) => t.startsWith('image/'));
+            if (!imageType) continue;
             const blob = await item.getType(imageType);
-            const ext = imageType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
-            imageFiles.push(
+            const ext =
+              imageType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
+            files.push(
               new File([blob], `flow_paste_${Date.now()}.${ext}`, {
                 type: imageType,
               }),
             );
           }
-        }
+          return files;
+        };
+
+        const firstRead = await readClipboardImages();
+        await new Promise((resolve) => window.setTimeout(resolve, 900));
+        const latestRead = await readClipboardImages();
+        const imageFiles = latestRead.length > 0 ? latestRead : firstRead;
+
         if (imageFiles.length > 0) {
           await handleUploadToActiveSlot(scene, shotIndex, imageFiles);
           return;
         }
         onNotify(
-          'Clipboard belum berisi gambar. Klik kanan gambar di Google Flow lalu pilih "Copy image" / "Salin gambar", lalu klik Tempel atau tekan Ctrl+V.',
+          'Clipboard belum berisi gambar. Salin ulang gambar dari Google Flow, tunggu sebentar, lalu klik Tempel.',
           'error',
         );
         return;
       } catch {
-        // Cross-origin iframe or browser denied direct clipboard.read(); guide instant Ctrl+V fallback
+        // Clipboard permission may expire during the second read. Keep Ctrl+V as fallback.
         onNotify(
-          `Slot ${scene.badge || scene.scene_id} (Shot ${shotIndex + 1}) siap! Tekan Ctrl+V (atau Cmd+V) sekarang untuk menempel gambar langsung.`,
+          `Slot ${scene.badge || scene.scene_id} (Shot ${shotIndex + 1}) siap! Tekan Ctrl+V (atau Cmd+V) untuk menempel gambar langsung.`,
           'success',
         );
         return;
@@ -1979,7 +1991,7 @@ export function GoogleFlowStep({
     }
 
     onNotify(
-      `Slot ${scene.badge || scene.scene_id} (Shot ${shotIndex + 1}) siap! Tekan Ctrl+V (atau Cmd+V) sekarang untuk menempel gambar langsung.`,
+      `Slot ${scene.badge || scene.scene_id} (Shot ${shotIndex + 1}) siap! Tekan Ctrl+V (atau Cmd+V) untuk menempel gambar langsung.`,
       'success',
     );
   };

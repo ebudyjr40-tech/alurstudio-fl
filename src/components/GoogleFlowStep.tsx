@@ -21,6 +21,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Send,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -187,6 +188,7 @@ export function GoogleFlowStep({
   const [showConsistencyDetails, setShowConsistencyDetails] = useState(false);
   const [showCloudflareModal, setShowCloudflareModal] = useState(false);
   const [generatingFluxShotKey, setGeneratingFluxShotKey] = useState<string | null>(null);
+  const [sendingFlowShotKey, setSendingFlowShotKey] = useState<string | null>(null);
   const [imageProvider, setImageProvider] = useState<ImageProviderId>(
     () => loadFlux2Prefs().provider,
   );
@@ -283,6 +285,72 @@ export function GoogleFlowStep({
       comicBgMode,
       samePoseReaction,
     });
+  };
+
+  const handleSendShotToGoogleFlow = async (scene: StoryScene, shotIndex: number) => {
+    const shotKey = `${scene.scene_id}:${shotIndex}`;
+    if (sendingFlowShotKey) return;
+    setSendingFlowShotKey(shotKey);
+    try {
+      const prompt = buildFullFlowPrompt(scene, shotIndex);
+      if (!prompt.trim()) throw new Error('Prompt Shot masih kosong.');
+
+      const characterIds = resolveSceneCharacterIds(projectRef.current, scene);
+      const references = characterIds.flatMap((characterId) => {
+        const character = projectRef.current.characters.find((item) => item.id === characterId);
+        const url = character?.reference_sheet_url?.trim();
+        if (!character || !url) return [];
+        let assetName = '';
+        try {
+          const pathname = new URL(url, window.location.origin).pathname;
+          assetName = decodeURIComponent(pathname.split('/').filter(Boolean).pop() || '');
+        } catch {
+          assetName = decodeURIComponent(url.split('/').filter(Boolean).pop() || '');
+        }
+        if (!assetName) return [];
+        return [{ name: character.name, assetName, url }];
+      });
+
+      if (references.length === 0) {
+        throw new Error('Character sheet belum memiliki Reference Sheet URL di data karakter AlurStudio. Isi/unggah reference sheet karakter terlebih dahulu.');
+      }
+
+      const jobId = `ofc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const requestId = jobId;
+      const response = await new Promise<any>((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          window.removeEventListener('message', onMessage);
+          reject(new Error('Koneksi ekstensi tidak merespons. Pastikan OUR FLOW CONNECTOR aktif dan halaman AlurStudio sudah di-refresh.'));
+        }, 8000);
+        const onMessage = (event: MessageEvent) => {
+          if (event.source !== window || event.origin !== window.location.origin) return;
+          if (event.data?.channel !== 'OUR_FLOW_CONNECTOR' || event.data?.type !== 'SHOT_QUEUED' || event.data?.requestId !== requestId) return;
+          window.clearTimeout(timeout);
+          window.removeEventListener('message', onMessage);
+          resolve(event.data.payload);
+        };
+        window.addEventListener('message', onMessage);
+        window.postMessage({
+          channel: 'OUR_FLOW_CONNECTOR',
+          type: 'QUEUE_SHOT',
+          requestId,
+          payload: {
+            jobId,
+            sceneId: scene.scene_id,
+            shotId: getSceneImages(scene)[shotIndex]?.id || (shotIndex === 0 ? 'primary' : `shot_${shotIndex}`),
+            prompt,
+            references,
+          },
+        }, window.location.origin);
+      });
+
+      if (!response?.ok) throw new Error(response?.error || 'Gagal mengantrekan Shot ke ekstensi.');
+      onNotify(`Shot ${shotIndex + 1} berhasil dikirim ke antrean OUR FLOW CONNECTOR beserta ${references.length} character sheet. Buka tab Google Flow untuk memasangnya ke composer.`, 'success');
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : 'Gagal mengirim Shot ke Google Flow.', 'error');
+    } finally {
+      setSendingFlowShotKey(null);
+    }
   };
 
   // Draft Bahasa Indonesia untuk edit manual. Data tetap disimpan dalam English.
@@ -4468,6 +4536,20 @@ export function GoogleFlowStep({
                               ? 'Generate Ulang'
                               : `Generate Shot ${activeShotIdx + 1}`}
                         </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(sendingFlowShotKey) || isUploading}
+                        onClick={() => void handleSendShotToGoogleFlow(scene, activeShotIdx)}
+                        title={`Kirim prompt Shot ${activeShotIdx + 1} dan character sheet terkait ke Google Flow`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-md transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                      >
+                        {sendingFlowShotKey === `${scene.scene_id}:${activeShotIdx}` ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        <span>{sendingFlowShotKey === `${scene.scene_id}:${activeShotIdx}` ? 'Mengirim...' : 'Kirim ke Flow'}</span>
                       </button>
                       <button
                         type="button"

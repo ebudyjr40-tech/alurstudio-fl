@@ -1,6 +1,6 @@
-// Google Flow page adapter — Phase 2A diagnostics.
-// This file observes the visible UI only. It does not click, type, download,
-// inspect prompt values, read cookies/storage, or call private endpoints.
+// Google Flow page adapter — visible UI diagnostics + shot queue bridge.
+// This phase only exposes the queued packet to the page world. It does not
+// click controls, type prompts, upload files, download results, or generate.
 
 (() => {
   if (window.__OFC_FLOW_ADAPTER_READY__) return;
@@ -23,7 +23,6 @@
   const safeImageLocation = (raw) => {
     try {
       const url = new URL(raw, location.href);
-      // Never expose query strings or fragments; Flow asset URLs can be signed.
       return { origin: url.origin, path: url.pathname.slice(0, 180) };
     } catch {
       return null;
@@ -49,7 +48,6 @@
         ),
         placeholder: cleanLabel(el.getAttribute("placeholder")),
         contenteditable: el.getAttribute("contenteditable") === "true",
-        // Deliberately do not read input.value or editable text.
         disabled: Boolean(el.disabled),
         testId: cleanLabel(el.getAttribute("data-testid"))
       }));
@@ -86,15 +84,35 @@
     return snapshot;
   };
 
+  const getPendingShot = () => {
+    chrome.runtime.sendMessage({ type: "OFC_GET_PENDING_SHOT" }, (response) => {
+      window.postMessage({
+        channel: "OUR_FLOW_CONNECTOR",
+        type: "PENDING_SHOT_RESULT",
+        payload: response ?? { ok: false, error: chrome.runtime.lastError?.message }
+      }, location.origin);
+    });
+  };
+
+  const clearPendingShot = () => {
+    chrome.runtime.sendMessage({ type: "OFC_CLEAR_PENDING_SHOT" }, (response) => {
+      window.postMessage({
+        channel: "OUR_FLOW_CONNECTOR",
+        type: "PENDING_SHOT_CLEARED",
+        payload: response ?? { ok: false, error: chrome.runtime.lastError?.message }
+      }, location.origin);
+    });
+  };
+
   window.__OFC_SCAN_FLOW_UI__ = scan;
 
-  // DevTools page context cannot directly call globals from an isolated
-  // content-script world. Accept a same-window message as a safe scan trigger.
   window.addEventListener("message", (event) => {
     if (event.source !== window || event.origin !== window.location.origin) return;
     const data = event.data;
-    if (!data || data.channel !== "OUR_FLOW_CONNECTOR" || data.type !== "OFC_SCAN_REQUEST") return;
-    scan();
+    if (!data || data.channel !== "OUR_FLOW_CONNECTOR") return;
+    if (data.type === "OFC_SCAN_REQUEST") scan();
+    if (data.type === "OFC_GET_PENDING_SHOT") getPendingShot();
+    if (data.type === "OFC_CLEAR_PENDING_SHOT") clearPendingShot();
   });
 
   chrome.runtime.sendMessage({ type: "OFC_FLOW_STATUS" }, (response) => {
@@ -108,6 +126,5 @@
     }, window.location.origin);
   });
 
-  // One initial scan after the application has rendered.
   window.setTimeout(scan, 1800);
 })();

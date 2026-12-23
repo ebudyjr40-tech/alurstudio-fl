@@ -20,20 +20,42 @@ Each reference should include a Flow library asset title in `assetName`. `name` 
 references: [
   {
     name: "Akari Mizuno",
-    assetName: "akari.jpeg",
-    url: "https://your-alurstudio-host/reference-sheet"
+    assetName: "akari.jpeg"
   }
 ]
 ```
 
-The URL is retained as reference metadata; this phase does not upload remote files into Flow. The matching asset must already exist in the current Flow project's Ingredients library. If no exact title matches, automation stops instead of selecting a different image.
+The URL is optional metadata; this phase does not upload remote files into Flow. The matching asset must already exist in the current Flow project's Ingredients library. If no exact title matches, automation stops instead of selecting a different image.
 
 ## Manual smoke test
 
 1. Reload OUR FLOW CONNECTOR at `chrome://extensions`.
 2. Refresh the Google Flow tab.
-3. Queue a shot from AlurStudio using the existing bridge.
-4. In the Flow DevTools Console, register the result listener:
+3. In the AlurStudio DevTools Console, register a queue-result listener and queue a harmless test packet:
+
+```js
+window.addEventListener("message", (event) => {
+  if (event.source === window &&
+      event.data?.channel === "OUR_FLOW_CONNECTOR" &&
+      event.data?.type === "SHOT_QUEUED") {
+    console.log("[OFC QUEUE]", event.data.payload);
+  }
+});
+window.postMessage({
+  channel: "OUR_FLOW_CONNECTOR",
+  type: "QUEUE_SHOT",
+  requestId: "ofc-apply-smoke-001",
+  payload: {
+    jobId: "ofc-apply-smoke-001",
+    sceneId: "scene_test",
+    shotId: "primary",
+    prompt: "Integration smoke test only. Preserve the attached Akari character sheet exactly. Do not generate yet.",
+    references: [{ name: "Akari Mizuno", assetName: "akari.jpeg" }]
+  }
+}, location.origin);
+```
+
+4. Confirm `SHOT_QUEUED` reports `ok: true`. Then switch to the Flow tab and register the result listener:
 
 ```js
 window.addEventListener("message", (event) => {

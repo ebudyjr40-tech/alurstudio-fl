@@ -45,7 +45,12 @@ function validateShot(payload) {
           : [];
         const assetName = cleanText(ref?.assetName, 180);
         const url = cleanText(ref?.url, 2000);
+        const dataUrl = typeof ref?.dataUrl === "string" && ref.dataUrl.length <= 7_000_000
+          ? ref.dataUrl
+          : "";
+        const mimeType = cleanText(ref?.mimeType, 80);
         if (!name && !assetName && !displayName) return null;
+        if (!dataUrl || !/^data:image\\/[a-z0-9.+-]+;base64,/i.test(dataUrl)) return null;
         if (url) {
           try {
             const parsed = new URL(url);
@@ -60,6 +65,8 @@ function validateShot(payload) {
           slotId,
           aliases,
           assetName,
+          mimeType,
+          dataUrl,
           ...(url ? { url } : {})
         };
       }).filter(Boolean)
